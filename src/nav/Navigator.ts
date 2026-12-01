@@ -2,6 +2,7 @@ import { MathUtils, Raycaster, Vector2, Vector3 } from 'three'
 import { BALL_RADIUS, MAX_LIVE, type Ball } from '../ball/Ball'
 import { TAU, wrapAngle, type BallLayout } from '../ball/layout'
 import { plateZone, type PlateHit } from '../ball/plate'
+import { isMouseWheel } from './wheel'
 import type { ClusterInfo } from '../data/library'
 import type { Stage } from '../scene/Stage'
 
@@ -637,16 +638,29 @@ export class Navigator {
 
   private onWheel(e: WheelEvent) {
     e.preventDefault()
-    const scale = e.deltaMode === 1 ? 32 : 1
-    // Sideways scroll spins; everything else (wheel, two-finger scroll, trackpad pinch) zooms.
-    if (!e.ctrlKey && Math.abs(e.deltaX) > Math.abs(e.deltaY)) {
-      this.aim = null
-      this.yaw -= e.deltaX * scale * this.radPerPixel * 0.6
-      return
-    }
-    const step = MathUtils.clamp(-e.deltaY * scale * (e.ctrlKey ? 0.012 : 0.0022), -0.3, 0.3)
     // Zoom about wherever the mouse was last seen (some wheel events carry no position).
-    this.zoomBy(step, this.mouse?.x ?? e.clientX, this.mouse?.y ?? e.clientY)
+    const x = this.mouse?.x ?? e.clientX
+    const y = this.mouse?.y ?? e.clientY
+
+    // Pinching a trackpad arrives as ctrl+wheel: zoom.
+    if (e.ctrlKey) return this.zoomBy(MathUtils.clamp(-e.deltaY * 0.012, -0.3, 0.3), x, y)
+
+    // A real mouse wheel has only one thing it can sensibly do here: zoom.
+    if (isMouseWheel(e)) {
+      const scale = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? this.stage.height : 1
+      return this.zoomBy(MathUtils.clamp(-e.deltaY * scale * 0.0022, -0.3, 0.3), x, y)
+    }
+
+    // Two fingers on a trackpad move the ball, in whatever direction they go, and never
+    // zoom it. The surface follows the fingers one to one, like a drag.
+    this.aim = null
+    this.anchor = null
+    this.yawVel = this.pitchVel = 0
+    const rpp = this.radPerPixel
+    this.yaw -= e.deltaX * rpp
+    // Resist at the tilt limits instead of stopping dead.
+    const over = Math.max(0, Math.abs(this.pitch) - PITCH_LIMIT)
+    this.pitch -= (e.deltaY * rpp) / (1 + over * 30)
   }
 
   private onKey(e: KeyboardEvent) {

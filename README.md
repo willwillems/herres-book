@@ -37,8 +37,8 @@ There are no screens or modes, and no chrome: just the ball, floating. Everythin
 
 | | |
 | --- | --- |
-| Drag / swipe | Spin it. |
-| Scroll / pinch | Move in and out; the mirror under the pointer stays under the pointer. |
+| Drag, or two fingers on a trackpad | Spin and tilt it. |
+| Mouse wheel / pinch | Move in and out; the mirror under the pointer stays under the pointer. |
 | Click / tap a picture | Play its video in the mirror. Again to pause (it stays on screen, in colour), again to carry on. Up to 8 loaded at once, 4 on phones. |
 | A name plate's name | Go to that playlist; once there, back out to the whole ball. |
 | ▶ on a name plate | Play a random set from that playlist; while it runs the button pauses and resumes it. |
@@ -73,6 +73,7 @@ src/scene/Room.ts       the wall squares: the ball's real tiling, projected by t
 src/scene/lights.ts     the three white pin spots shared by ball and room
 src/scene/Stage.ts      renderer and camera, resolution scaling
 src/nav/Navigator.ts    spin / zoom / jump motion, all input, and which mirrors are playing
+src/nav/wheel.ts        telling a mouse wheel (zoom) from a trackpad swipe (move) (unit tested)
 src/nav/router.ts       the address bar
 src/ui/Mirrors.ts       the playing videos, laid onto their mirrors
 src/ui/Hud.ts           the label on the mirror under the pointer
