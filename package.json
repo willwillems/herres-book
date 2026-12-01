@@ -1,24 +1,27 @@
 {
   "name": "herres-book",
-  "version": "1.0.0",
+  "version": "2.0.0",
   "private": true,
+  "type": "module",
   "scripts": {
-    "dev": "nuxt",
-    "build": "nuxt build",
-    "start": "nuxt start",
-    "generate": "nuxt generate",
-    "analyze": "nuxt build --analyze"
+    "dev": "vite",
+    "build": "tsc --noEmit && vite build",
+    "generate": "npm run build",
+    "preview": "vite preview",
+    "sync": "node scripts/sync.mjs",
+    "test": "vitest run",
+    "typecheck": "tsc --noEmit"
   },
   "dependencies": {
-    "core-js": "^3.33.0",
-    "dotenv": "^16.3.1",
-    "firebase": "^10.5.0",
-    "nuxt": "^2.15.3"
+    "@fontsource-variable/archivo": "^5.3.0",
+    "@fontsource-variable/jetbrains-mono": "^5.3.0",
+    "three": "^0.187.0"
   },
   "devDependencies": {
-    "autoprefixer": "^10.4.16",
-    "node-fetch": "^3.3.2",
-    "postcss-import": "^15.1.0",
-    "precss": "^4.0.0"
+    "@types/three": "^0.187.0",
+    "sharp": "^0.35.6",
+    "typescript": "^7.0.2",
+    "vite": "^8.4.0",
+    "vitest": "^5.1.2"
   }
 }

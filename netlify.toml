@@ -1,0 +1,8 @@
+# Build settings for lookbook.herres.haus. Kept here so they travel with the code:
+# the site is fully static and needs no API key at build time (see README, "Refreshing the playlists").
+[build]
+  command = "npm run build"
+  publish = "dist"
+
+[build.environment]
+  NODE_VERSION = "24"
