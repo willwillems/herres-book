@@ -146,8 +146,9 @@ const fragmentShader = /* glsl */ `
     vec2 q = abs(vUv - 0.5) * 2.0;
     float edge = max(q.x, q.y);
 
-    // g is a display grey, 0 black .. 1 white.
+    // g is a display grey, 0 black .. 1 white. tint, when set, replaces it with colour.
     float g;
+    vec3 tint = vec3(-1.0);
     bool plate = layer > ${TITLE_FLAG - 1}.5;
     if (layer < -1.5) {
       g = 0.0; // a mirror has fallen off
@@ -200,6 +201,9 @@ const fragmentShader = /* glsl */ `
       float lum = pow(dot(tex, vec3(0.2126, 0.7152, 0.0722)), 1.0 / 2.2);
       lum = clamp((lum - 0.5) * 1.35 + 0.54, 0.0, 1.0);
       g = floor(lum * 2.0 + bayer(floor(gl_FragCoord.xy / uCell))) / 2.0;
+      // The moment a mirror is given a video it shows its own thumbnail in colour, so the
+      // click visibly lands; the video itself takes over a second or two later.
+      if (vMark > 1.5) tint = pow(tex, vec3(1.0 / 2.2));
     }
 
     if (vMark > 0.5 && !plate) {
@@ -207,8 +211,9 @@ const fragmentShader = /* glsl */ `
       g = mix(g, 1.0, step(0.84, edge));
     }
 
-    g += (hash(gl_FragCoord.xy + fract(uTime * 7.13) * vec2(193.0, 71.0)) - 0.5) * 0.07;
-    gl_FragColor = vec4(vec3(clamp(g, 0.0, 1.0)), 1.0);
+    vec3 col = tint.r < 0.0 ? vec3(g) : mix(tint, vec3(1.0), step(0.84, edge));
+    col += (hash(gl_FragCoord.xy + fract(uTime * 7.13) * vec2(193.0, 71.0)) - 0.5) * 0.07;
+    gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
   }
 `
 

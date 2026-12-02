@@ -2,7 +2,6 @@ import { MathUtils, Raycaster, Vector2, Vector3 } from 'three'
 import { BALL_RADIUS, MAX_LIVE, type Ball } from '../ball/Ball'
 import { TAU, wrapAngle, type BallLayout } from '../ball/layout'
 import { plateZone, type PlateHit } from '../ball/plate'
-import { isMouseWheel } from './wheel'
 import type { ClusterInfo } from '../data/library'
 import type { Stage } from '../scene/Stage'
 
@@ -21,7 +20,7 @@ export interface NavState {
   paused: number[]
 }
 
-const AUTO_SPIN = -0.064 // rad/s; the surface drifts right-to-left
+const AUTO_SPIN = -0.05 // rad/s; the surface drifts right-to-left
 const PITCH_LIMIT = 1.0
 const REST_PITCH = 0.08
 const DRAG_THRESHOLD = 6
@@ -33,6 +32,12 @@ const MIN_PLATE_PX = 54
 const HOME_SCALE = 1.45
 /** A selected section is shown this much bigger than it would be if it just fitted the window. */
 const SECTION_SCALE = 1.5
+/** A pause this long between wheel events means a new scroll gesture has begun. */
+const SCROLL_GAP_MS = 160
+/** How far a scroll has to go before we commit to treating it as sideways or up-and-down. */
+const SCROLL_DECIDE_PX = 8
+/** How much it then has to run the other way, net, before we change our mind. */
+const SCROLL_SWITCH_PX = 36
 /** How close the camera gets to the surface at full zoom. */
 const CLOSE_GAP = 0.5
 
@@ -77,6 +82,14 @@ export class Navigator {
   private aim: { yaw: number; pitch: number } | null = null
   private anchor: { dir: Vector3; x: number; y: number } | null = null
   private mouse: { x: number; y: number } | null = null
+  /** The scroll gesture in progress: which way it was judged to be going, and the evidence. */
+  private readonly scroll: { axis: 'x' | 'y' | null; sumX: number; sumY: number; against: number; last: number } = {
+    axis: null,
+    sumX: 0,
+    sumY: 0,
+    against: 0,
+    last: 0,
+  }
 
   private readonly decks = new Map<number, number[]>()
   private readonly listeners = new Set<(state: NavState, prev: NavState) => void>()
@@ -642,25 +655,49 @@ export class Navigator {
     const x = this.mouse?.x ?? e.clientX
     const y = this.mouse?.y ?? e.clientY
 
-    // Pinching a trackpad arrives as ctrl+wheel: zoom.
+    // Pinching a trackpad arrives as ctrl+wheel: always a zoom.
     if (e.ctrlKey) return this.zoomBy(MathUtils.clamp(-e.deltaY * 0.012, -0.3, 0.3), x, y)
 
-    // A real mouse wheel has only one thing it can sensibly do here: zoom.
-    if (isMouseWheel(e)) {
-      const scale = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? this.stage.height : 1
-      return this.zoomBy(MathUtils.clamp(-e.deltaY * scale * 0.0022, -0.3, 0.3), x, y)
+    // Scrolling up and down zooms; scrolling sideways spins. Fingers on a trackpad never
+    // move in a perfectly straight line, so the choice between the two is made once per
+    // gesture and then held: it only changes after the scroll has clearly, and for a
+    // while, been going the other way. Judging each event on its own made a slightly
+    // diagonal swipe flicker between spinning and zooming.
+    const scale = e.deltaMode === 1 ? 32 : e.deltaMode === 2 ? this.stage.height : 1
+    let dx = e.deltaX * scale
+    let dy = e.deltaY * scale
+    const g = this.scroll
+    const now = performance.now()
+    if (now - g.last > SCROLL_GAP_MS) Object.assign(g, { axis: null, sumX: 0, sumY: 0, against: 0 })
+    g.last = now
+
+    if (g.axis === null) {
+      // Not sure yet which way this one is going: collect a few pixels first.
+      g.sumX += dx
+      g.sumY += dy
+      if (Math.max(Math.abs(g.sumX), Math.abs(g.sumY)) < SCROLL_DECIDE_PX) return
+      g.axis = Math.abs(g.sumX) > Math.abs(g.sumY) ? 'x' : 'y'
+      dx = g.sumX
+      dy = g.sumY
+    } else {
+      const along = Math.abs(g.axis === 'x' ? dx : dy)
+      const across = Math.abs(g.axis === 'x' ? dy : dx)
+      g.against = Math.max(0, g.against + across - along)
+      if (g.against > SCROLL_SWITCH_PX) {
+        g.axis = g.axis === 'x' ? 'y' : 'x'
+        g.against = 0
+      }
     }
 
-    // Two fingers on a trackpad move the ball, in whatever direction they go, and never
-    // zoom it. The surface follows the fingers one to one, like a drag.
-    this.aim = null
-    this.anchor = null
-    this.yawVel = this.pitchVel = 0
-    const rpp = this.radPerPixel
-    this.yaw -= e.deltaX * rpp
-    // Resist at the tilt limits instead of stopping dead.
-    const over = Math.max(0, Math.abs(this.pitch) - PITCH_LIMIT)
-    this.pitch -= (e.deltaY * rpp) / (1 + over * 30)
+    if (g.axis === 'x') {
+      // Let go of any spot a zoom was holding under the pointer, or it pins the ball in
+      // place and the spin goes nowhere.
+      this.aim = null
+      this.anchor = null
+      this.yaw -= dx * this.radPerPixel * 0.6
+    } else {
+      this.zoomBy(MathUtils.clamp(-dy * 0.0022, -0.3, 0.3), x, y)
+    }
   }
 
   private onKey(e: KeyboardEvent) {
