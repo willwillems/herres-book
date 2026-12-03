@@ -1,0 +1,302 @@
+/* Two colours. No gradients, shadows, radii or easing curves worth mentioning. */
+
+:root {
+  --black: #000;
+  --white: #f4f4f4;
+  --grey: #8a8a8a;
+  --rule: 2px;
+  --pad: clamp(12px, 1.6vw, 22px);
+  --display: 'Archivo Variable', 'Arial Narrow', 'Helvetica Neue', sans-serif;
+  --mono: 'JetBrains Mono Variable', ui-monospace, 'SF Mono', Menlo, monospace;
+  color-scheme: dark;
+}
+
+*,
+*::before,
+*::after {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  height: 100%;
+  margin: 0;
+  overflow: hidden;
+  background: var(--black);
+  color: var(--white);
+  font-family: var(--mono);
+  font-size: 11px;
+  line-height: 1.35;
+  -webkit-font-smoothing: antialiased;
+  overscroll-behavior: none;
+  -webkit-tap-highlight-color: transparent;
+}
+
+::selection {
+  background: var(--white);
+  color: var(--black);
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: pointer;
+  text-align: inherit;
+}
+
+a {
+  color: inherit;
+}
+
+:focus-visible {
+  outline: var(--rule) solid var(--white);
+  outline-offset: 2px;
+}
+
+[hidden] {
+  display: none !important;
+}
+
+/* ───────────── the ball ───────────── */
+
+#stage {
+  position: fixed;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  display: block;
+  touch-action: none;
+  cursor: grab;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+#stage.is-pointing {
+  cursor: pointer;
+}
+
+#stage.is-dragging {
+  cursor: grabbing;
+}
+
+/* ───────────── videos on their mirrors ───────────── */
+
+.mirrors {
+  position: fixed;
+  inset: 0;
+  z-index: 1;
+  overflow: hidden;
+  pointer-events: none;
+}
+
+.mirror {
+  position: absolute;
+  left: 0;
+  top: 0;
+  transform-origin: 0 0;
+  background: var(--black);
+  visibility: hidden;
+  will-change: transform;
+  backface-visibility: hidden;
+}
+
+.mirror.is-shown {
+  visibility: visible;
+}
+
+.mirror.is-away {
+  visibility: hidden;
+}
+
+.mirror iframe {
+  width: 100%;
+  height: 100%;
+  border: 0;
+  display: block;
+}
+
+/* ───────────── hud ───────────── */
+
+.hud {
+  position: fixed;
+  inset: 0;
+  z-index: 2;
+  pointer-events: none;
+  visibility: hidden;
+}
+
+.is-live .hud {
+  visibility: visible;
+}
+
+/* ───────────── label for the mirror under the pointer ───────────── */
+
+.tip {
+  position: absolute;
+  left: 0;
+  top: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2px;
+  width: max-content;
+  max-width: 260px;
+  padding: 5px 7px 6px;
+  background: var(--white);
+  color: var(--black);
+  will-change: transform;
+}
+
+.tip strong {
+  font-family: var(--display);
+  font-weight: 800;
+  font-stretch: 80%;
+  font-size: 13px;
+  line-height: 1.1;
+}
+
+.tip span {
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+}
+
+.tip p {
+  margin: 3px 0 0;
+  font-size: 10px;
+  line-height: 1.3;
+}
+
+/* ───────────── boot ───────────── */
+
+.boot {
+  position: fixed;
+  inset: 0;
+  z-index: 10;
+  display: grid;
+  place-items: center;
+  background: var(--black);
+}
+
+.is-live .boot {
+  display: none;
+}
+
+.boot__bar {
+  width: min(240px, 50vw);
+  height: 6px;
+  border: 1px solid var(--white);
+}
+
+.boot__bar i {
+  display: block;
+  height: 100%;
+  background: var(--white);
+  transform: scaleX(0);
+  transform-origin: 0 50%;
+}
+
+/* ───────────── plain index (screen readers, no-WebGL fallback) ───────────── */
+
+.index {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip-path: inset(50%);
+  white-space: nowrap;
+}
+
+.no-gl {
+  overflow: auto;
+  height: auto;
+}
+
+.no-gl #stage,
+.no-gl .hud,
+.no-gl .boot,
+.no-gl .mirrors {
+  display: none;
+}
+
+.no-gl .index {
+  position: static;
+  width: auto;
+  height: auto;
+  clip-path: none;
+  white-space: normal;
+  padding: var(--pad);
+  max-width: 900px;
+}
+
+.no-gl .index h1,
+.no-gl .index h2 {
+  font-family: var(--display);
+  font-weight: 900;
+  font-stretch: 62%;
+  line-height: 0.85;
+  text-transform: uppercase;
+}
+
+.no-gl .index h1 {
+  font-size: clamp(64px, 16vw, 180px);
+  margin: 0 0 24px;
+}
+
+.no-gl .index h2 {
+  font-size: 44px;
+  margin: 40px 0 6px;
+  padding-top: 10px;
+  border-top: var(--rule) solid var(--white);
+}
+
+.no-gl .index li {
+  padding: 4px 0;
+}
+
+.noscript {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+  display: grid;
+  place-items: center;
+  margin: 0;
+  padding: var(--pad);
+  background: var(--black);
+}
+
+/* ───────────── the marker ───────────── */
+
+#stage.is-marker,
+#stage.is-marker.is-pointing {
+  cursor: none;
+}
+
+/* The nib, where it would touch the glass. */
+.nib {
+  --d: 8px;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--d);
+  height: var(--d);
+  margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
+  border-radius: 50%;
+  border: 1.5px solid var(--white);
+  outline: 1px solid var(--black);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.nib::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 2px;
+  margin: -1px 0 0 -1px;
+  background: var(--white);
+}

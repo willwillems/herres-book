@@ -1,0 +1,44 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover" />
+    <title>HERRES LOOKBOOK</title>
+    <meta name="description" content="Herres lookbook: a mirror ball of sets, sorted by mood." />
+    <meta name="theme-color" content="#000000" />
+    <meta name="msapplication-TileColor" content="#000000" />
+    <meta property="og:title" content="HERRES LOOKBOOK" />
+    <meta property="og:description" content="👀" />
+    <meta property="og:image" content="https://i.imgur.com/MfgsvIw.png" />
+    <meta property="og:url" content="https://lookbook.herres.haus" />
+    <meta name="twitter:card" content="summary_large_image" />
+    <link rel="icon" type="image/x-icon" href="/favicon.ico" />
+    <link rel="apple-touch-icon" sizes="180x180" href="/apple-touch-icon.png" />
+    <link rel="icon" type="image/png" sizes="32x32" href="/favicon-32x32.png" />
+    <link rel="icon" type="image/png" sizes="16x16" href="/favicon-16x16.png" />
+  </head>
+  <body>
+    <canvas id="stage" aria-hidden="true"></canvas>
+
+    <!-- Playing videos, laid over their mirrors. -->
+    <div class="mirrors" id="mirrors"></div>
+
+    <div class="hud" id="hud">
+      <div class="tip" id="tip" hidden></div>
+    </div>
+
+    <div class="boot" id="boot"><span class="boot__bar"><i id="boot-bar"></i></span></div>
+
+    <!-- The same library as plain links: read by screen readers, shown if WebGL is unavailable. -->
+    <main class="index" id="index"></main>
+
+    <noscript>
+      <p class="noscript">
+        This lookbook needs JavaScript. The sets live on
+        <a href="https://www.youtube.com/channel/UCIfE0xC0WPJmxOaRl70Zheg/playlists">YouTube</a>.
+      </p>
+    </noscript>
+
+    <script type="module" src="/src/main.ts"></script>
+  </body>
+</html>
