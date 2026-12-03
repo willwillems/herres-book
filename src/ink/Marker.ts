@@ -20,18 +20,12 @@ const DRIP_AFTER = 0.7
 const STILL_PX = 3
 /** Pointer speed (px/s) at which the paint goes on thinnest. */
 const FAST = 2400
-
-const MARKER_SVG = `
-<svg class="kit__icon" viewBox="0 0 46 16" aria-hidden="true">
-  <path class="kit__nib" d="M30 6.2h4.2l2.6 1.1v1.4l-2.6 1.1H30z" />
-  <rect class="kit__body" x="2.75" y="3.25" width="27.5" height="9.5" />
-  <path class="kit__band" d="M9 3.25v9.5M12 3.25v9.5" />
-  <g class="kit__cap"><rect x="30.25" y="2.25" width="13" height="11.5" /><path d="M33.5 2.25v11.5" /></g>
-</svg>`
+/** Holding W this long (seconds) cleans the ball. */
+const WIPE_HOLD = 1
 
 /**
  * A white paint marker, for writing on the bare mirrors like on the tiles of a club toilet.
- * Uncap it (button, or M) and a press on plain glass writes instead of spinning the ball;
+ * Uncap it with M and a press on plain glass writes instead of spinning the ball;
  * pictures, name plates and the room around still spin and click as before.
  */
 export class Marker implements Pen {
@@ -44,18 +38,15 @@ export class Marker implements Pen {
   private last = { x: 0, y: 0, t: 0, speed: 0 }
   private nib = NIB_MIN
   private dwell: { t: number; x: number; y: number; dir: V3; pool: number[] | null; dripped: boolean } | null = null
-  private wipeStart = -1
-  private armTimer = 0
+  /** When W went down, while it is held; -1 otherwise. */
+  private wipeHeld = -1
+  /** How far the wipe has got (0..1); it creeps back if W is let go early. */
+  private wiped = 0
 
-  private readonly kit: HTMLElement
-  private readonly toggleBtn: HTMLButtonElement
-  private readonly undoBtn: HTMLButtonElement
-  private readonly wipeBtn: HTMLButtonElement
   private readonly ring: HTMLElement
   private readonly world = new Vector3()
   private readonly a = new Vector3()
   private readonly b = new Vector3()
-  private seen = -1
 
   constructor(
     private readonly nav: Navigator,
@@ -70,30 +61,10 @@ export class Marker implements Pen {
     u.uInkOn.value = 1
     u.uStickers.value = ink.stickers.texture
 
-    this.kit = document.createElement('div')
-    this.kit.className = 'kit'
-    this.kit.innerHTML = `
-      <button type="button" class="kit__key kit__toggle" aria-pressed="false" title="Marker (M)">
-        ${MARKER_SVG}<span class="kit__label">Marker</span><kbd>M</kbd>
-      </button>
-      <div class="kit__tools">
-        <button type="button" class="kit__key kit__undo" title="Undo (⌘Z)">Undo</button>
-        <button type="button" class="kit__key kit__wipe" title="Clean the ball">Wipe</button>
-      </div>
-      <p class="kit__hint">Bare glass only. Hold still and it drips.<br />Drop a picture on a mirror to stick it on.</p>`
-    document.getElementById('hud')!.append(this.kit)
-    this.toggleBtn = this.kit.querySelector('.kit__toggle')!
-    this.undoBtn = this.kit.querySelector('.kit__undo')!
-    this.wipeBtn = this.kit.querySelector('.kit__wipe')!
-
     this.ring = document.createElement('div')
     this.ring.className = 'nib'
     this.ring.hidden = true
     document.getElementById('hud')!.append(this.ring)
-
-    this.toggleBtn.addEventListener('click', () => this.setActive(!this.active))
-    this.undoBtn.addEventListener('click', () => this.ink.undo())
-    this.wipeBtn.addEventListener('click', () => this.onWipe())
 
     const canvas = stage.renderer.domElement
     canvas.addEventListener('pointermove', (e) => this.hover(e))
@@ -108,7 +79,10 @@ export class Marker implements Pen {
     addEventListener('drop', (e) => this.onDrop(e))
     // Ahead of the navigator's own keys, so Escape puts the cap back on rather than flying out.
     addEventListener('keydown', (e) => this.onKey(e), { capture: true })
-    this.syncTools()
+    addEventListener('keyup', (e) => {
+      if (e.code === 'KeyW') this.wipeHeld = -1
+    })
+    addEventListener('blur', () => (this.wipeHeld = -1))
   }
 
   setActive(on: boolean) {
@@ -119,9 +93,6 @@ export class Marker implements Pen {
       if (this.mark) this.up(null)
       this.showRing(false)
     }
-    this.toggleBtn.setAttribute('aria-pressed', String(on))
-    this.kit.classList.toggle('is-on', on)
-    this.syncTools()
   }
 
   // ───────────────────────────── the pen ─────────────────────────────
@@ -187,7 +158,6 @@ export class Marker implements Pen {
     this.mark = null
     this.dwell = null
     this.ink.scheduleSave()
-    this.syncTools()
     if (e) this.hover(e)
   }
 
@@ -210,18 +180,18 @@ export class Marker implements Pen {
       }
     }
 
-    if (this.wipeStart >= 0) {
-      const t = (performance.now() - this.wipeStart) / 1000 / (this.nav.reducedMotion ? 0.01 : 0.9)
-      this.ball.uniforms.uInkWipe.value = 1 - Math.min(1, t)
-      if (t >= 1) {
-        this.wipeStart = -1
-        this.ink.wipe()
-        this.ball.uniforms.uInkWipe.value = 1
-      }
+    // Held W dissolves the ink; let go early and it settles back.
+    const target = this.wipeHeld >= 0 && !this.ink.empty ? 1 : 0
+    const rate = this.nav.reducedMotion ? 100 : target ? 1 / WIPE_HOLD : 4
+    this.wiped = target ? Math.min(1, this.wiped + dt * rate) : Math.max(0, this.wiped - dt * rate)
+    if (this.wiped >= 1) {
+      this.wipeHeld = -1
+      this.wiped = 0
+      this.ink.wipe()
     }
+    this.ball.uniforms.uInkWipe.value = 1 - this.wiped
 
     this.ink.update(dt)
-    if (this.ink.version !== this.seen) this.syncTools()
   }
 
   // ───────────────────────────── stickers ─────────────────────────────
@@ -260,35 +230,7 @@ export class Marker implements Pen {
     }
   }
 
-  // ───────────────────────────── chrome ─────────────────────────────
-
-  private onWipe() {
-    if (this.ink.empty || this.wipeStart >= 0) return
-    // Twice to be sure: once arms it, the second press within a moment cleans.
-    if (!this.wipeBtn.classList.contains('is-armed')) {
-      this.wipeBtn.classList.add('is-armed')
-      this.wipeBtn.textContent = 'Sure?'
-      clearTimeout(this.armTimer)
-      this.armTimer = window.setTimeout(() => this.disarm(), 2400)
-      return
-    }
-    this.disarm()
-    this.wipeStart = performance.now()
-  }
-
-  private disarm() {
-    clearTimeout(this.armTimer)
-    this.wipeBtn.classList.remove('is-armed')
-    this.wipeBtn.textContent = 'Wipe'
-  }
-
-  private syncTools() {
-    this.seen = this.ink.version
-    this.undoBtn.disabled = this.ink.empty && !this.ink.canRestore
-    this.undoBtn.textContent = this.ink.canRestore ? 'Unwipe' : 'Undo'
-    this.wipeBtn.disabled = this.ink.empty
-    if (this.ink.empty) this.disarm()
-  }
+  // ───────────────────────────── keys ─────────────────────────────
 
   private onKey(e: KeyboardEvent) {
     if (e.target instanceof Element && e.target.closest('input, textarea, [contenteditable]')) return
@@ -303,6 +245,9 @@ export class Marker implements Pen {
     if (e.key === 'm' || e.key === 'M') {
       e.preventDefault()
       this.setActive(!this.active)
+    } else if (e.code === 'KeyW') {
+      e.preventDefault()
+      if (!e.repeat && this.wipeHeld < 0) this.wipeHeld = performance.now()
     } else if (e.key === 'Escape' && this.active) {
       e.preventDefault()
       e.stopImmediatePropagation()
