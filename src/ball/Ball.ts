@@ -275,14 +275,16 @@ const fragmentShader = /* glsl */ `
       g = max(g, max(max(play, next), max(eject, seeker)));
       if (vMark > 0.5) g = 1.0 - g;
     } else {
-      // Picture: grey it, push the contrast, print it with an ordered dither.
-      vec3 tex = texture(uTiles, vec3(vUv.x, 1.0 - vUv.y, layer)).rgb;
-      float lum = pow(dot(tex, vec3(0.2126, 0.7152, 0.0722)), 1.0 / 2.2);
-      lum = clamp((lum - 0.5) * 1.35 + 0.54, 0.0, 1.0);
-      g = floor(lum * 2.0 + bayer(floor(gl_FragCoord.xy / uCell))) / 2.0;
-      // The moment a mirror is given a video it shows its own thumbnail in colour, so the
-      // click visibly lands; the video itself takes over a second or two later.
-      if (vMark > 1.5) tint = pow(tex, vec3(1.0 / 2.2));
+      // Picture: a cheap colour copy. Contrast pushed, then each ink printed with the same
+      // ordered dither, three steps a channel, so the colour comes out of the same grit.
+      vec3 tex = pow(texture(uTiles, vec3(vUv.x, 1.0 - vUv.y, layer)).rgb, vec3(1.0 / 2.2));
+      tex = clamp((tex - 0.5) * 1.35 + 0.54, 0.0, 1.0);
+      float b = bayer(floor(gl_FragCoord.xy / uCell));
+      tint = floor(tex * 2.0 + b) / 2.0;
+      g = dot(tint, vec3(0.2126, 0.7152, 0.0722));
+      // The moment a mirror is given a video it shows its own thumbnail clean, so the click
+      // visibly lands; the video itself takes over a second or two later.
+      if (vMark > 1.5) tint = pow(texture(uTiles, vec3(vUv.x, 1.0 - vUv.y, layer)).rgb, vec3(1.0 / 2.2));
     }
 
     if (vMark > 0.5 && !plate) {
@@ -290,7 +292,7 @@ const fragmentShader = /* glsl */ `
       g = mix(g, 1.0, step(0.84, edge));
     }
 
-    vec3 col = tint.r < 0.0 ? vec3(g) : mix(tint, vec3(1.0), step(0.84, edge));
+    vec3 col = tint.r < 0.0 ? vec3(g) : mix(tint, vec3(1.0), step(0.84, edge) * step(0.5, vMark));
     col += (hash(gl_FragCoord.xy + fract(uTime * 7.13) * vec2(193.0, 71.0)) - 0.5) * 0.07;
     gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
   }
