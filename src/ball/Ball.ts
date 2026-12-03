@@ -40,6 +40,7 @@ const glsl = (n: number) => n.toFixed(4)
 
 const vertexShader = /* glsl */ `
   attribute vec4 aInfo; // x: tile layer (-1 mirror, -2 socket)  y: cluster  z: random  w: facet id
+  attribute float aSticker; // layer of this mirror's stickers, or -1
 
   uniform float uHover;
   uniform float uCursor;
@@ -55,6 +56,7 @@ const vertexShader = /* glsl */ `
   varying float vTone;
   varying float vMark; // 0 nothing, 1 pointed at, 2 playing, 3 loading, 4 paused
   varying vec2 vGroup;
+  varying float vSticker;
 
   float hash(vec2 p) {
     p = fract(p * vec2(123.34, 456.21));
@@ -89,6 +91,7 @@ const vertexShader = /* glsl */ `
   void main() {
     vUv = uv;
     vInfo = aInfo;
+    vSticker = aSticker;
     mat4 m = modelMatrix * instanceMatrix;
     vec3 n = normalize(m[2].xyz);
     vec3 centre = m[3].xyz;
@@ -120,8 +123,14 @@ const fragmentShader = /* glsl */ `
   uniform float uReveal; // pictures switching on, 0..1
   uniform float uTime;
   uniform float uCell;   // dither cell, in device pixels
+  uniform sampler2DArray uInk; // paint on the glass: r covered, g how thick; one layer per mirror
+  uniform float uInkSize;      // texels across one layer
+  uniform float uInkOn;        // 0 until there is a paint layer at all
+  uniform float uInkWipe;      // 1 normally; runs to 0 as the ball is cleaned
+  uniform sampler2DArray uStickers; // stickers stuck on mirrors: r grey, g where there is sticker
 
   varying vec2 vUv;
+  varying float vSticker;
   varying vec4 vInfo;
   varying float vTone;
   varying float vMark;
@@ -140,6 +149,49 @@ const fragmentShader = /* glsl */ `
     return (BAYER[i] + 0.5) / 16.0;
   }
 
+  float vnoise(vec2 p) {
+    vec2 i = floor(p);
+    vec2 f = fract(p);
+    f = f * f * (3.0 - 2.0 * f);
+    return mix(mix(hash(i), hash(i + vec2(1.0, 0.0)), f.x), mix(hash(i + vec2(0.0, 1.0)), hash(i + 1.0), f.x), f.y);
+  }
+
+  // Paint marker on a mirror. Returns x: how much of this pixel is paint, y: how much is
+  // the thin rim around it (both 0..1).
+  vec2 marker() {
+    vec2 s = texture(uInk, vec3(vUv.x, 1.0 - vUv.y, vInfo.w)).rg;
+    float cov = s.r;
+    if (cov < 0.004) return vec2(0.0);
+
+    // Up close: a hard edge at half coverage, antialiased over one screen pixel.
+    float aa = max(fwidth(cov), 0.002) * 0.9;
+    float ink = smoothstep(0.5 - aa, 0.5 + aa, cov);
+
+    // Thin paint breaks up. Where the nib was dragged fast the glass shows through in
+    // little streaks; where it was slow or held, the coat is solid.
+    float thick = s.g / max(cov, 0.001);
+    vec2 tex = vUv * uInkSize;
+    float grain = vnoise(tex * vec2(0.55, 0.22) + vInfo.w * 7.31) * 0.65 + vnoise(tex * 1.3 + 3.7) * 0.35;
+    ink *= smoothstep(-0.06, 0.06, (0.34 + thick * 0.72) - grain);
+
+    // The raised rim of the paint line, a hair wide.
+    float rim = smoothstep(0.14, 0.4, cov) * (1.0 - ink);
+
+    // Far away the line is thinner than a pixel: print what coverage there is in the same
+    // ordered dither as the pictures, so it holds up instead of shimmering.
+    float texelsPerPixel = length(fwidth(tex));
+    float far = smoothstep(1.2, 2.6, texelsPerPixel);
+    ink = mix(ink, step(bayer(floor(gl_FragCoord.xy / uCell)), cov * 1.15), far);
+    rim *= 1.0 - far;
+
+    // Cleaning: the paint lifts off in blotches, not all at once.
+    float wipe = smoothstep(0.0, 0.12, uInkWipe * 1.15 - vnoise(vUv * 2.6 + vInfo.w * 1.7));
+    ink *= wipe;
+    rim *= wipe;
+
+    return vec2(ink, rim);
+  }
+
   void main() {
     float layer = vInfo.x;
     float rnd = vInfo.z;
@@ -155,6 +207,33 @@ const fragmentShader = /* glsl */ `
     } else if (layer < -0.5 || rnd > uReveal) {
       // Glass: one flat tone, six possible greys.
       g = floor(sqrt(clamp(vTone, 0.0, 1.0)) * 5.0 + 0.5) / 5.0;
+      // How light it is under the pen, before any dither: what the marker has to show up on.
+      float under = g;
+
+      // Plain glass, and only that, takes stickers and writing.
+      if (layer < -0.5 && vSticker > -0.5) {
+        vec2 st = texture(uStickers, vec3(vUv.x, 1.0 - vUv.y, vSticker)).rg;
+        float aa = max(fwidth(st.g), 0.002) * 0.9;
+        float on = smoothstep(0.5 - aa, 0.5 + aa, st.g);
+        // Printed like the pictures: grey, contrast pushed, ordered dither.
+        float lum = clamp((st.r / max(st.g, 0.004) - 0.5) * 1.35 + 0.54, 0.0, 1.0);
+        float printed = floor(lum * 2.0 + bayer(floor(gl_FragCoord.xy / uCell))) / 2.0;
+        // A sticker sits a hair proud of the glass: a dark line just outside its edge.
+        float lip = smoothstep(0.04, 0.4, st.g) * (1.0 - on);
+        g = mix(g * (1.0 - lip * 0.6), printed, on);
+        under = mix(under, lum, on);
+      }
+
+      if (uInkOn > 0.5 && layer < -0.5) {
+        // The marker is white, but white on a light mirror is no writing at all. Like a
+        // difference blend in one bit: on light glass (or the light parts of a sticker) the
+        // paint prints black, and the thin rim around it always takes the other colour, so
+        // a line reads the same on every grey, even one halfway between.
+        vec2 m = marker();
+        float pen = under > 0.5 ? 0.04 : 0.97;
+        g = mix(g, 1.0 - pen, m.y * 0.9);
+        g = mix(g, pen, m.x);
+      }
     } else if (plate) {
       // Name plate: white type on black, printed clean, with the playlist's transport
       // drawn underneath it. Pointing at the plate inverts it.
@@ -196,14 +275,16 @@ const fragmentShader = /* glsl */ `
       g = max(g, max(max(play, next), max(eject, seeker)));
       if (vMark > 0.5) g = 1.0 - g;
     } else {
-      // Picture: grey it, push the contrast, print it with an ordered dither.
-      vec3 tex = texture(uTiles, vec3(vUv.x, 1.0 - vUv.y, layer)).rgb;
-      float lum = pow(dot(tex, vec3(0.2126, 0.7152, 0.0722)), 1.0 / 2.2);
-      lum = clamp((lum - 0.5) * 1.35 + 0.54, 0.0, 1.0);
-      g = floor(lum * 2.0 + bayer(floor(gl_FragCoord.xy / uCell))) / 2.0;
-      // The moment a mirror is given a video it shows its own thumbnail in colour, so the
-      // click visibly lands; the video itself takes over a second or two later.
-      if (vMark > 1.5) tint = pow(tex, vec3(1.0 / 2.2));
+      // Picture: a cheap colour copy. Contrast pushed, then each ink printed with the same
+      // ordered dither, three steps a channel, so the colour comes out of the same grit.
+      vec3 tex = pow(texture(uTiles, vec3(vUv.x, 1.0 - vUv.y, layer)).rgb, vec3(1.0 / 2.2));
+      tex = clamp((tex - 0.5) * 1.35 + 0.54, 0.0, 1.0);
+      float b = bayer(floor(gl_FragCoord.xy / uCell));
+      tint = floor(tex * 2.0 + b) / 2.0;
+      g = dot(tint, vec3(0.2126, 0.7152, 0.0722));
+      // The moment a mirror is given a video it shows its own thumbnail clean, so the click
+      // visibly lands; the video itself takes over a second or two later.
+      if (vMark > 1.5) tint = pow(texture(uTiles, vec3(vUv.x, 1.0 - vUv.y, layer)).rgb, vec3(1.0 / 2.2));
     }
 
     if (vMark > 0.5 && !plate) {
@@ -211,7 +292,7 @@ const fragmentShader = /* glsl */ `
       g = mix(g, 1.0, step(0.84, edge));
     }
 
-    vec3 col = tint.r < 0.0 ? vec3(g) : mix(tint, vec3(1.0), step(0.84, edge));
+    vec3 col = tint.r < 0.0 ? vec3(g) : mix(tint, vec3(1.0), step(0.84, edge) * step(0.5, vMark));
     col += (hash(gl_FragCoord.xy + fract(uTime * 7.13) * vec2(193.0, 71.0)) - 0.5) * 0.07;
     gl_FragColor = vec4(clamp(col, 0.0, 1.0), 1.0);
   }
@@ -255,6 +336,7 @@ export class Ball {
   private readonly normal = new Vector3()
   private readonly quad = [new Vector3(), new Vector3(), new Vector3(), new Vector3()]
   private readonly layout: BallLayout
+  private readonly stickerSlots: InstancedBufferAttribute
 
   /**
    * @param pictureLayers number of thumbnail layers in the atlas; name plates come after.
@@ -285,6 +367,11 @@ export class Ball {
         uCell: { value: 2 },
         uLightDir: { value: lights.dirs },
         uLightPow: { value: lights.levels },
+        uInk: { value: null },
+        uInkSize: { value: 128 },
+        uInkOn: { value: 0 },
+        uInkWipe: { value: 1 },
+        uStickers: { value: null },
       },
     })
 
@@ -333,6 +420,8 @@ export class Ball {
     }
     this.mesh.instanceMatrix.needsUpdate = true
     geometry.setAttribute('aInfo', new InstancedBufferAttribute(info, 4))
+    this.stickerSlots = new InstancedBufferAttribute(new Float32Array(count).fill(-1), 1)
+    geometry.setAttribute('aSticker', this.stickerSlots)
 
     // Nothing holds it up. It just hangs there.
     const core = new Mesh(new SphereGeometry(BALL_RADIUS * 0.992, 48, 32), new MeshBasicMaterial({ color: 0x000000 }))
@@ -376,6 +465,18 @@ export class Ball {
     texture.magFilter = LinearFilter
     texture.needsUpdate = true
     this.material.uniforms.uTiles.value = texture
+  }
+
+  /** Point a mirror at its layer of stickers, or -1 for none. */
+  setStickerSlot(index: number, slot: number) {
+    this.stickerSlots.setX(index, slot)
+    this.stickerSlots.needsUpdate = true
+  }
+
+  /** A mirror's placement in ball-local space: x along its width, y up it, z out of the ball. */
+  facetMatrix(index: number, target: Matrix4): Matrix4 {
+    this.mesh.getMatrixAt(index, target)
+    return target
   }
 
   /** World → ball-local rotation, for the room shader's projected dots. */

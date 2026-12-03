@@ -266,3 +266,37 @@ a {
   padding: var(--pad);
   background: var(--black);
 }
+
+/* ───────────── the marker ───────────── */
+
+#stage.is-marker,
+#stage.is-marker.is-pointing {
+  cursor: none;
+}
+
+/* The nib, where it would touch the glass. */
+.nib {
+  --d: 8px;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--d);
+  height: var(--d);
+  margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
+  border-radius: 50%;
+  border: 1.5px solid var(--white);
+  outline: 1px solid var(--black);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.nib::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 2px;
+  margin: -1px 0 0 -1px;
+  background: var(--white);
+}
