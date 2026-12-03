@@ -4,7 +4,10 @@ import './styles/main.css'
 
 import { MathUtils } from 'three'
 import { Ball, PLATE_FONT } from './ball/Ball'
-import { atlas, clusters, layout } from './data/library'
+import { atlas, clusters, layout, videoOnFacet } from './data/library'
+import { Ink } from './ink/Ink'
+import { Marker } from './ink/Marker'
+import { Stickers } from './ink/Stickers'
 import { Navigator } from './nav/Navigator'
 import { bindRouter } from './nav/router'
 import { LightRig } from './scene/lights'
@@ -59,11 +62,27 @@ function start() {
   const hud = new Hud(nav, ball, stage, layout, clusters)
   const mirrors = new Mirrors(nav, ball, stage)
 
+  // The tab carries the name of what is playing: whichever mirror was started or resumed last.
+  const homeTitle = document.title
+  let onAir = -1
+  nav.onChange((state, prev) => {
+    const running = (s: typeof state) => s.loaded.filter((f) => !s.paused.includes(f))
+    const before = running(prev)
+    const now = running(state)
+    const started = now.filter((f) => !before.includes(f)).at(-1)
+    if (started !== undefined) onAir = started
+    else if (!now.includes(onAir)) onAir = now.at(-1) ?? -1
+    document.title = (onAir >= 0 && videoOnFacet(onAir)?.video.title) || homeTitle
+  })
+  const inkSize = stage.quality === 'high' ? 160 : 112
+  const stickers = new Stickers(ball, stage.quality === 'high' ? 256 : 160, 48)
+  const marker = new Marker(nav, ball, stage, new Ink(layout, ball, inkSize, stickers))
+
   const resize = () => stage.resize(innerWidth, innerHeight)
   addEventListener('resize', resize)
   resize()
 
-  if (import.meta.env.DEV) Object.assign(window, { nav })
+  if (import.meta.env.DEV) Object.assign(window, { nav, marker })
   bindRouter(nav, clusters)
   nav.settle()
 
@@ -86,7 +105,8 @@ function start() {
     const u = ball.uniforms
     u.uTime.value = time
     u.uReveal.value = MathUtils.clamp((since - 0.7) / 1.9, 0, 1)
-    u.uHover.value = state.hover
+    // A picture being dragged in lights up the mirror it would land on.
+    u.uHover.value = marker.dropTarget >= 0 ? marker.dropTarget : state.hover
     u.uCursor.value = state.cursor
     // The print's dot size follows the screen, not the canvas resolution.
     u.uCell.value = Math.max(1, Math.round(stage.pixelRatio * 1.5))
@@ -102,6 +122,7 @@ function start() {
     room.uniforms.uTime.value = time
     ball.worldToLocal(room.ballInverse)
 
+    marker.update(dt)
     hud.update()
     mirrors.update()
     stage.render(dt)

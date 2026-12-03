@@ -43,6 +43,16 @@ const CLOSE_GAP = 0.5
 
 const UP = new Vector3(0, 1, 0)
 
+/**
+ * Something that can claim a press on the ball for itself (the marker). If `down` returns
+ * true, that pointer is the pen's until it lifts: it doesn't spin the ball or click.
+ */
+export interface Pen {
+  down(e: PointerEvent): boolean
+  move(e: PointerEvent): void
+  up(e: PointerEvent | null): void
+}
+
 /** Critically damped spring step. Returns the new [value, velocity]. */
 function spring(x: number, v: number, target: number, stiffness: number, dt: number): [number, number] {
   const damping = 2 * Math.sqrt(stiffness)
@@ -72,6 +82,11 @@ export class Navigator {
   onSeek: (facet: number, fraction: number) => void = () => {}
   /** While the progress bar of a plate is being dragged: which playlist, and where to. */
   scrub: { id: number; cluster: number; plate: number; fraction: number; sent: number } | null = null
+  /** The marker, when there is one. */
+  pen: Pen | null = null
+  /** Hold the ball still: no idle drift (the marker is out). */
+  still = false
+  private inking = -1
 
   private yawVel = 0
   private pitchVel = 0
@@ -360,7 +375,7 @@ export class Navigator {
     return best
   }
 
-  private rayAt(clientX: number, clientY: number) {
+  rayAt(clientX: number, clientY: number) {
     const rect = this.surface.getBoundingClientRect()
     this.ndc.set(((clientX - rect.left) / rect.width) * 2 - 1, -((clientY - rect.top) / rect.height) * 2 + 1)
     this.raycaster.setFromCamera(this.ndc, this.stage.camera)
@@ -419,7 +434,7 @@ export class Navigator {
       } else {
         // Free: coast on whatever the last throw left. The whole ball, with nothing playing
         // and nobody touching it, drifts on its own.
-        const idle = !s.near && this.sounding === 0 && !this.reducedMotion
+        const idle = !s.near && this.sounding === 0 && !this.reducedMotion && !this.still
         const cruise = idle ? AUTO_SPIN : 0
         this.yawVel += (cruise - this.yawVel) * Math.min(1, dt * (idle ? 1.4 : 3.2))
         this.pitchVel *= Math.exp(-dt * 4)
@@ -473,6 +488,13 @@ export class Navigator {
     if (e.pointerType === 'mouse' && e.button !== 0) return
     this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
     if (this.pointers.size === 1) {
+      // With the marker out, a press on bare glass writes.
+      if (this.pen?.down(e)) {
+        this.inking = e.pointerId
+        this.surface.setPointerCapture(e.pointerId)
+        this.set({ hover: -1 })
+        return
+      }
       // Pressing on a plate's progress bar grabs the playhead instead of the ball.
       const on = this.plateAt(e.clientX, e.clientY)
       if (on?.hit.zone === 'seek' && this.currentOf(on.cluster) >= 0) {
@@ -484,7 +506,11 @@ export class Navigator {
       this.drag = { id: e.pointerId, x: e.clientX, y: e.clientY, startX: e.clientX, startY: e.clientY, moved: false, trail: [] }
       this.surface.setPointerCapture(e.pointerId)
     } else if (this.pointers.size === 2) {
-      // Second finger down: this is a pinch, not a spin.
+      // Second finger down: this is a pinch, not a spin (and not writing any more).
+      if (this.inking >= 0) {
+        this.pen?.up(null)
+        this.inking = -1
+      }
       this.drag = null
       this.surface.classList.remove('is-dragging')
       this.pinchSpan = this.spanOfPinch()
@@ -507,6 +533,11 @@ export class Navigator {
         this.zoomBy(change, (a.x + b.x) / 2, (a.y + b.y) / 2)
       }
       this.pinchSpan = span
+      return
+    }
+
+    if (this.inking === e.pointerId) {
+      this.pen?.move(e)
       return
     }
 
@@ -554,6 +585,11 @@ export class Navigator {
   private onPointerUp(e: PointerEvent, cancelled = false) {
     this.pointers.delete(e.pointerId)
     if (this.pointers.size < 2) this.pinchSpan = 0
+    if (this.inking === e.pointerId) {
+      this.inking = -1
+      this.pen?.up(e)
+      return
+    }
     if (this.scrub?.id === e.pointerId) {
       this.scrubTo(this.scrub.fraction, true)
       this.scrub = null

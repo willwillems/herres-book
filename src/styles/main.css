@@ -266,3 +266,162 @@ a {
   padding: var(--pad);
   background: var(--black);
 }
+
+/* ───────────── the marker ───────────── */
+
+#stage.is-marker,
+#stage.is-marker.is-pointing {
+  cursor: none;
+}
+
+.kit {
+  position: absolute;
+  left: max(var(--pad), env(safe-area-inset-left));
+  bottom: max(var(--pad), env(safe-area-inset-bottom));
+  display: grid;
+  justify-items: start;
+  gap: 6px;
+  pointer-events: auto;
+}
+
+.kit__key {
+  display: inline-flex;
+  align-items: center;
+  gap: 8px;
+  height: 30px;
+  padding: 0 9px;
+  border: var(--rule) solid var(--white);
+  background: var(--black);
+  color: var(--white);
+  font-size: 10px;
+  font-weight: 600;
+  letter-spacing: 0.08em;
+  text-transform: uppercase;
+  user-select: none;
+  -webkit-user-select: none;
+}
+
+.kit__key:active:not(:disabled) {
+  transform: translateY(1px);
+}
+
+.kit__key:disabled {
+  border-color: #444;
+  color: #555;
+  cursor: default;
+}
+
+.kit kbd {
+  display: inline-grid;
+  place-items: center;
+  min-width: 15px;
+  height: 15px;
+  padding: 0 3px;
+  border: 1px solid currentColor;
+  font: inherit;
+  font-size: 9px;
+  letter-spacing: 0;
+}
+
+.kit__icon {
+  width: 40px;
+  height: 14px;
+  overflow: visible;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.5;
+}
+
+.kit__nib {
+  fill: currentColor;
+  stroke: none;
+}
+
+.kit__band {
+  stroke-width: 1;
+}
+
+.kit__cap rect {
+  fill: currentColor;
+}
+
+.kit__cap path {
+  stroke: var(--black);
+  stroke-width: 1;
+}
+
+.kit__cap {
+  transition: transform 160ms cubic-bezier(0.3, 1.6, 0.5, 1);
+}
+
+/* Uncapped: the marker turns white-on-black to black-on-white, and the cap comes off. */
+.kit.is-on .kit__toggle {
+  background: var(--white);
+  color: var(--black);
+}
+
+.kit.is-on .kit__cap {
+  transform: translate(9px, -4px) rotate(14deg);
+}
+
+.kit.is-on .kit__cap path {
+  stroke: var(--white);
+}
+
+.kit__tools,
+.kit__hint {
+  display: none;
+}
+
+.kit.is-on .kit__tools {
+  display: flex;
+  gap: 6px;
+}
+
+.kit.is-on .kit__hint {
+  display: block;
+  margin: 0;
+  font-size: 9px;
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  color: var(--grey);
+}
+
+.kit__wipe.is-armed {
+  background: var(--white);
+  color: var(--black);
+}
+
+/* The nib, where it would touch the glass. */
+.nib {
+  --d: 8px;
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: var(--d);
+  height: var(--d);
+  margin: calc(var(--d) / -2) 0 0 calc(var(--d) / -2);
+  border-radius: 50%;
+  border: 1.5px solid var(--white);
+  outline: 1px solid var(--black);
+  pointer-events: none;
+  will-change: transform;
+}
+
+.nib::after {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 2px;
+  height: 2px;
+  margin: -1px 0 0 -1px;
+  background: var(--white);
+}
+
+@media (pointer: coarse) {
+  .kit kbd,
+  .kit__hint {
+    display: none !important;
+  }
+}
